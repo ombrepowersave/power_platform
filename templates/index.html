@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>电力套餐详情查询 - 三栏布局 (UX 优化)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <style>
+        body {
+            background-color: #f4f7f6; /* 页面背景色 */
+        }
+        .main-container {
+            margin-top: 20px;
+        }
+        /* 三栏面板的通用样式 */
+        .panel {
+            min-height: 80vh; /* 最小高度 */
+            padding: 20px;
+            border-radius: 8px;
+            background-color: #ffffff;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.05); /* 阴影效果 */
+            max-height: 85vh;
+            overflow-y: auto; /* 允许纵向滚动 */
+            margin-bottom: 20px;
+        }
+        .left-panel, .mid-panel { border-right: 1px solid #dee2e6; } 
+        
+        /* 列表项交互样式 (保持不变) */
+        .utility-item, .schedule-item {
+            cursor: pointer;
+            padding: 8px 15px;
+            margin: 2px 0;
+            border-radius: 4px;
+            transition: background-color 0.2s;
+        }
+        .utility-item:hover, .schedule-item:hover {
+            background-color: #e9ecef;
+        }
+        .utility-item.active, .schedule-item.active {
+            background-color: #0d6efd;
+            color: white;
+            font-weight: bold;
+        }
+        
+        /* 详情区块样式 */
+        .detail-section {
+            margin-bottom: 20px;
+            border-bottom: 1px dashed #ced4da;
+            padding-bottom: 10px;
+        }
+        .detail-section:last-child {
+            border-bottom: none;
+        }
+        
+        /* --- 核心 UX 优化样式：横向滚动容器 --- */
+        .horizontal-scroll-container {
+            /* 强制内容横向排列并允许滚动 */
+            display: flex;
+            flex-wrap: nowrap; /* 禁止换行 */
+            overflow-x: auto; /* 允许横向滚动条 */
+            padding-bottom: 10px; /* 避免滚动条遮挡内容 */
+        }
+        /* 单个数据卡片样式 */
+        .data-card {
+            min-width: 250px; /* 最小宽度，防止内容挤压 */
+            margin-right: 15px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+            border: 1px solid #e0e0e0;
+        }
+        .data-card .card-body {
+            padding: 10px;
+            font-size: 0.85rem;
+        }
+        .data-card .card-text {
+            margin-bottom: 3px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid main-container">
+        <h1 class="text-center mb-4">电力信息三栏查询系统</h1>
+        <div class="row">
+
+            <div class="col-lg-4 panel left-panel">
+                <h2 class="h5 mb-3 text-primary">① 电力公司 (Utility)</h2>
+
+                <div class="mb-4">
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="zipcode-input" placeholder="输入 Zipcode (例如: 91105)">
+                        <button class="btn btn-outline-primary" type="button" onclick="searchUtilityByZip()">搜索</button>
+                    </div>
+                    <div id="zip-search-result" class="mt-2"></div>
+                </div>
+                
+                <div class="mb-3">
+                    <select id="state-select" class="form-select" onchange="filterUtilities()">
+                        <option value="all">-- 显示所有州/省 --</option>
+                        {% for state in utilities_by_state.keys() %}
+                            <option value="{{ state }}">{{ state }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <div id="utility-list-container">
+                    {% if general_error_message %}
+                        <div class="alert alert-danger">{{ general_error_message }}</div>
+                    {% else %}
+                        {% for state, utilities in utilities_by_state.items() %}
+                            <div id="state-group-{{ state }}" class="state-group" data-state="{{ state }}">
+                                <h6 class="mt-3 text-secondary">{{ state }} ({{ utilities | length }} 条)</h6>
+                                <div class="list-group">
+                                    {% for utility in utilities %}
+                                        <div class="utility-item list-group-item list-group-item-action"
+                                             data-id="{{ utility.UtilityID }}" 
+                                             data-name="{{ utility.UtilityName }}"
+                                             onclick="loadSchedules(this)">
+                                            <strong>{{ utility.UtilityName }}</strong> 
+                                            <span class="badge bg-secondary float-end">ID: {{ utility.UtilityID }}</span>
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        {% endfor %}
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="col-lg-4 panel mid-panel">
+                <h2 class="h5 mb-3 text-success">② 服务套餐 (Schedule)</h2>
+
+                <div class="mb-4 p-3 border rounded bg-light">
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="manual-utility-id" placeholder="输入 Utility ID (例如: 2144)">
+                        <button class="btn btn-outline-success" type="button" onclick="manualSearchSchedule()">搜索</button>
+                    </div>
+                </div>
+                
+                <h6 class="text-center text-info" id="selected-utility-name-mid">请在左侧选择 Utility</h6>
+                <hr>
+
+                <div id="schedule-list-container">
+                    <div class="alert alert-info">点击左侧 Utility 查看套餐列表。</div>
+                </div>
+            </div>
+
+            <div class="col-lg-4 panel right-panel">
+                <h2 class="h5 mb-3 text-danger">③ 套餐详情</h2>
+                
+                <div class="mb-4 p-3 border rounded bg-light">
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="manual-schedule-id" placeholder="输入 Schedule ID (例如: 10775)">
+                        <button class="btn btn-outline-danger" type="button" onclick="manualSearchScheduleDetail()">搜索</button>
+                    </div>
+                </div>
+
+                <h6 class="text-center text-warning" id="selected-schedule-name-right">请在中间选择 Schedule</h6>
+                <hr>
+
+                <div id="schedule-details-container">
+                    <div class="alert alert-info">点击中间 Schedule 查看详细数据。</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        // API URL 常量
+        const SCHEDULE_API_URL = "/api/schedules/";
+        const ZIP_API_URL = "/api/utility/zip/";
+        const DETAIL_API_URL = "/api/schedule/details/"; 
+        
+        // 从后端获取的表格名称映射 (由 Jinja 模板渲染)
+        const SCHEDULE_TABLES_MAP = {
+            "Schedule_Table": "基本信息",
+            "ServiceCharge_Table": "服务费",
+            "OtherCharges_Table": "其他费用",
+            "EnergyTime_Table": "分时能源费用 (Energy Time)",
+            "IncrementalEnergy_Table": "分段能源费用 (Incremental Energy)",
+            "Energy_Table": "固定能源费用 (Energy)",
+            "DemandTime_Table": "分时需求费用 (Demand Time)",
+            "IncrementalDemand_Table": "分段需求费用 (Incremental Demand)",
+            "Demand_Table": "固定需求费用 (Demand)",
+            "ReactiveDemand_Table": "无功需求费用",
+            "Notes_Table": "说明/备注",
+            "TaxInfo_Table": "税务信息",
+            "Percentages_Table": "百分比费用",
+            "ModifiesSchedule_Table": "修改的套餐 (关联)",
+        };
+
+        // --- 辅助函数 ---
+
+        /** 显示加载状态 */
+        function setLoading(containerId, message) {
+            document.getElementById(containerId).innerHTML = `<div class="text-center mt-5"><div class="spinner-border text-secondary" role="status"></div><p class="mt-2">${message}</p></div>`;
+        }
+        
+        /** 设置列表项的激活状态 */
+        function setActive(element, selector) {
+            document.querySelectorAll(selector).forEach(item => item.classList.remove('active'));
+            if (element) { element.classList.add('active'); }
+        }
+        
+        /** 显示错误信息 */
+        function setError(containerId, message) {
+            document.getElementById(containerId).innerHTML = `<div class="alert alert-danger mt-4"><strong>错误:</strong> ${message}</div>`;
+        }
+        
+        /** 清空右侧两个面板的内容和状态 */
+        function clearRightPanels() {
+            document.getElementById('schedule-list-container').innerHTML = '<div class="alert alert-info">点击左侧 Utility 查看套餐列表。</div>';
+            document.getElementById('selected-utility-name-mid').textContent = '请在左侧选择 Utility';
+            document.getElementById('schedule-details-container').innerHTML = '<div class="alert alert-info">点击中间 Schedule 查看详细数据。</div>';
+            document.getElementById('selected-schedule-name-right').textContent = '请在中间选择 Schedule';
+            document.querySelectorAll('.utility-item').forEach(item => item.classList.remove('active'));
+            document.querySelectorAll('.schedule-item').forEach(item => item.classList.remove('active'));
+        }
+
+        // --- 第一栏 (Utility) 逻辑 ---
+
+        /** 根据州筛选 Utility 列表 */
+        function filterUtilities() {
+            const selectedState = document.getElementById('state-select').value;
+            document.querySelectorAll('.state-group').forEach(group => {
+                group.style.display = (selectedState === 'all' || group.getAttribute('data-state') === selectedState) ? 'block' : 'none';
+            });
+            document.getElementById('zipcode-input').value = '';
+            document.getElementById('zip-search-result').innerHTML = '';
+            document.getElementById('utility-list-container').style.display = 'block';
+            clearRightPanels();
+        }
+
+        /** 按 ZIP 码搜索 Utility (AJAX) */
+        async function searchUtilityByZip() {
+            const zipcode = document.getElementById('zipcode-input').value.trim();
+            const resultDiv = document.getElementById('zip-search-result');
+            document.getElementById('utility-list-container').style.display = 'none';
+            document.getElementById('state-select').value = 'all';
+            clearRightPanels();
+
+            if (!zipcode) {
+                setError('zip-search-result', '请输入有效的邮政编码。');
+                document.getElementById('utility-list-container').style.display = 'block';
+                return;
+            }
+
+            setLoading('zip-search-result', '正在查询 Utility...');
+            
+            try {
+                const response = await fetch(ZIP_API_URL + zipcode);
+                const data = await response.json(); 
+
+                if (!response.ok) {
+                    setError('zip-search-result', data.error || '查询 Utility 失败');
+                } else {
+                    let html = '<div class="list-group mt-2">';
+                    data.utilities.forEach(utility => {
+                        html += `
+                            <div class="utility-item list-group-item list-group-item-action list-group-item-success"
+                                data-id="${utility.UtilityID}" 
+                                data-name="${utility.UtilityName}"
+                                onclick="loadSchedules(this)">
+                                <strong>${utility.UtilityName}</strong> 
+                                <span class="badge bg-primary float-end">${utility.State} | ID: ${utility.UtilityID}</span>
+                            </div>
+                        `;
+                    });
+                    resultDiv.innerHTML = html + '</div>';
+                }
+            } catch (error) {
+                 setError('zip-search-result', `请求 API 失败: ${error}`);
+            }
+        }
+
+        // --- 第二栏 (Schedule List) 逻辑 ---
+
+        /** 手动搜索 Utility ID (触发 loadSchedules) */
+        function manualSearchSchedule() {
+            const utilityId = document.getElementById('manual-utility-id').value.trim();
+            if (!utilityId) return;
+            const tempElement = document.createElement('div');
+            tempElement.setAttribute('data-id', utilityId);
+            tempElement.setAttribute('data-name', `Utility ID ${utilityId}`);
+            document.querySelectorAll('.utility-item').forEach(item => item.classList.remove('active'));
+            loadSchedules(tempElement);
+        }
+
+        /** 加载并显示指定 Utility 的所有 Schedule (AJAX) */
+        async function loadSchedules(utilityElement) {
+            const utilityId = utilityElement.getAttribute('data-id');
+            const utilityName = utilityElement.getAttribute('data-name');
+            
+            document.getElementById('manual-utility-id').value = utilityId; // 填充搜索框
+            
+            // 清空右侧详情
+            document.getElementById('schedule-details-container').innerHTML = '<div class="alert alert-info">点击中间 Schedule 查看详细数据。</div>';
+            document.getElementById('selected-schedule-name-right').textContent = '请在中间选择 Schedule';
+
+            setActive(utilityElement, '.utility-item');
+            document.getElementById('selected-utility-name-mid').textContent = utilityName;
+            setLoading('schedule-list-container', '正在加载服务套餐...');
+
+            try {
+                const response = await fetch(SCHEDULE_API_URL + utilityId);
+                const data = await response.json();
+
+                if (!response.ok) {
+                    setError('schedule-list-container', data.error || '加载 Schedule 列表失败');
+                } else {
+                    document.getElementById('schedule-list-container').innerHTML = renderSchedulesList(data.schedules);
+                }
+            } catch (error) {
+                setError('schedule-list-container', `请求 Schedule API 失败: ${error}`);
+            }
+        }
+
+        /** 渲染 Schedule 列表 HTML */
+        function renderSchedulesList(schedules) {
+            let html = '';
+            for (const [useType, scheduleList] of Object.entries(schedules)) {
+                html += `<div class="schedule-group"><h6 class="text-success border-bottom pb-1">类型 (${useType}) 
+                        <span class="badge bg-secondary float-end">${scheduleList.length}</span></h6>
+                        <div class="list-group">`;
+                
+                scheduleList.forEach(schedule => {
+                    html += `<div class="schedule-item list-group-item list-group-item-action"
+                            data-id="${schedule.ScheduleID}" data-name="${schedule.ScheduleName}"
+                            onclick="loadScheduleDetails(this)">
+                            <strong>${schedule.ScheduleName}</strong> 
+                            <small class="text-muted float-end">ID: ${schedule.ScheduleID}</small>
+                        </div>`;
+                });
+                html += '</div></div>';
+            }
+            return html;
+        }
+
+
+        // --- 第三栏 (Schedule Details) 逻辑 ---
+
+        /** 手动搜索 Schedule ID (触发 loadScheduleDetails) */
+        function manualSearchScheduleDetail() {
+            const scheduleId = document.getElementById('manual-schedule-id').value.trim();
+            if (!scheduleId) return;
+            const tempElement = document.createElement('div');
+            tempElement.setAttribute('data-id', scheduleId);
+            tempElement.setAttribute('data-name', `Schedule ID ${scheduleId}`);
+            
+            document.querySelectorAll('.schedule-item').forEach(item => item.classList.remove('active'));
+            loadScheduleDetails(tempElement);
+        }
+
+        /** 加载并显示指定 Schedule 的详细信息 (AJAX) */
+        async function loadScheduleDetails(scheduleElement) {
+            const scheduleId = scheduleElement.getAttribute('data-id');
+            const scheduleName = scheduleElement.getAttribute('data-name');
+            const detailsContainer = document.getElementById('schedule-details-container');
+
+            setActive(scheduleElement, '.schedule-item');
+            document.getElementById('selected-schedule-name-right').textContent = scheduleName;
+            document.getElementById('manual-schedule-id').value = scheduleId; // 填充搜索框
+            setLoading('schedule-details-container', '正在加载套餐详细数据...');
+
+            try {
+                const response = await fetch(DETAIL_API_URL + scheduleId);
+                const data = await response.json();
+
+                if (!response.ok) {
+                    setError('schedule-details-container', data.error || '加载套餐详情失败');
+                } else {
+                    // data.details 是一个包含所有表格数据的字典
+                    detailsContainer.innerHTML = renderScheduleDetails(data.details);
+                }
+            } catch (error) {
+                setError('schedule-details-container', `请求详细数据 API 失败: ${error}`);
+            }
+        }
+        
+        /** 渲染单个数据表格的 HTML */
+        function renderDetailsTable(data, title) {
+            if (!data || data.length === 0) return `<p class="text-muted">未找到 ${title} 信息。</p>`;
+            
+            // 外部包裹层：显示标题和数据条数
+            let tableHtml = `<div class="mb-3"><h6>${title} (${data.length} 条数据)</h6>`;
+            
+            // 内部横向滚动容器
+            tableHtml += `<div class="horizontal-scroll-container">`;
+
+            data.forEach((item, index) => {
+                // 排除不需要显示的通用字段
+                const filteredKeys = Object.keys(item).filter(key => 
+                    item[key] && key !== 'ScheduleID' && key !== 'UtilityName' && key !== 'State'
+                );
+                
+                // 单个数据卡片
+                tableHtml += `<div class="card data-card">`;
+                tableHtml += `<div class="card-body">`;
+                
+                filteredKeys.forEach(key => {
+                    // 格式化键名，用空格分隔驼峰命名
+                    const readableKey = key.replace(/([A-Z])/g, ' $1').trim();
+                    // 在卡片内部使用简洁的段落展示
+                    tableHtml += `<p class="card-text"><strong>${readableKey}:</strong> ${item[key]}</p>`;
+                });
+
+                tableHtml += `</div></div>`; // 关闭 card-body, card
+            });
+
+            tableHtml += '</div>'; // 关闭 horizontal-scroll-container
+            tableHtml += '</div>'; // 关闭 mb-3 外部容器
+            
+            return tableHtml;
+        }
+
+        /** 渲染整个 Schedule 详细信息的 HTML (遍历所有表格) */
+        function renderScheduleDetails(details) {
+            const allTableKeys = Object.keys(SCHEDULE_TABLES_MAP);
+            let html = '';
+
+            // 1. 特别处理 Schedule_Table (基本信息) - 保持竖向展示
+            const scheduleTableData = details.Schedule_Table;
+            html += '<div class="detail-section"><h5 class="text-info">基本信息</h5>';
+            if (scheduleTableData && scheduleTableData.length > 0) {
+                const tip = scheduleTableData[0];
+                html += `<p><strong>Name:</strong> ${tip.ScheduleName || 'N/A'}</p>`;
+                html += `<p><strong>Description:</strong> ${tip.ScheduleDescription || 'N/A'}</p>`;
+                html += `<p><strong>Option:</strong> ${tip.OptionType || 'N/A'} - ${tip.OptionDescription || 'N/A'}</p>`;
+                html += `<p><strong>Effective Date:</strong> ${tip.EffectiveDate ? tip.EffectiveDate.split(' ')[0] : 'N/A'}</p>`;
+                html += `<p><strong>Utility:</strong> ${tip.UtilityName || 'N/A'} (${tip.State || 'N/A'})</p>`;
+            } else {
+                html += '<p class="text-muted">未找到基本信息。</p>';
+            }
+            html += '</div>';
+
+
+            // 2. 动态渲染所有其他表格 (使用横向卡片)
+            for (let i = 1; i < allTableKeys.length; i++) {
+                const tableKey = allTableKeys[i];
+                const tableTitle = SCHEDULE_TABLES_MAP[tableKey];
+                const tableData = details[tableKey]; 
+
+                html += `<div class="detail-section"><h5 class="text-danger">${tableTitle}</h5>`;
+                // 调用新的渲染函数
+                html += renderDetailsTable(tableData, tableTitle);
+                html += '</div>';
+            }
+
+            return html;
+        }
+
+        // 页面初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('utility-list-container').style.display = 'block';
+        });
+
+    </script>
+</body>
+</html>
