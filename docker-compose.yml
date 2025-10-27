@@ -2,22 +2,18 @@ version: '3.8'
 
 services:
   power-utility-app:
-    # 从当前目录的 Dockerfile 构建
     build: .
-    container_name: power-utility-app
-    restart: always # 容器退出后自动重启
+    image: power-platform:latest
+    container_name: power-utility-web
+    restart: always 
     env_file:
       - .env  # 引入环境变量文件
     ports:
-      # 将宿主机的 80 端口映射到容器的 8000 端口
-      # 这样您可以通过 http://<服务器IP> 直接访问
+
       - "61055:8000"
     volumes:
-      # 挂载宿主机的 ./data 目录到容器的 /app/data
-      # 确保 Utility API 缓存数据持久化在宿主机上
       - ./data:/app/data
     logging:
-      # 配置日志驱动
       driver: "json-file"
       options:
         max-size: "10m"
